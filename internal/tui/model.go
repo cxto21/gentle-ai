@@ -412,11 +412,17 @@ type Model struct {
 }
 
 func NewModel(detection system.DetectionResult, version string) Model {
+	agents := preselectedAgents(detection)
+	components := componentsForPreset(model.PresetFullGentleman)
+	if isPiOnlyAgents(agents) {
+		components = piOnlyComponents()
+	}
+
 	selection := model.Selection{
-		Agents:     preselectedAgents(detection),
+		Agents:     agents,
 		Persona:    model.PersonaGentleman,
 		Preset:     model.PresetFullGentleman,
-		Components: componentsForPreset(model.PresetFullGentleman),
+		Components: components,
 	}
 
 	return Model{
@@ -424,7 +430,7 @@ func NewModel(detection system.DetectionResult, version string) Model {
 		Version:              version,
 		Selection:            selection,
 		Detection:            detection,
-		UninstallAgents:      preselectedAgents(detection),
+		UninstallAgents:      agents,
 		UninstallComponents:  defaultUninstallComponents(),
 		UninstallEngramScope: model.EngramUninstallScopeGlobal,
 		Progress: NewProgressState([]string{
@@ -1387,7 +1393,7 @@ func (m Model) confirmSelection() (tea.Model, tea.Cmd) {
 			m.ModelConfigMode = true
 			cachePath := opencode.DefaultCachePath()
 			if _, err := osStatModelCache(cachePath); err == nil {
-				m.ModelPicker = screens.NewModelPickerState(cachePath)
+				m.ModelPicker = screens.NewModelPickerState(cachePath, opencode.DefaultSettingsPath())
 			} else {
 				m.ModelPicker = screens.ModelPickerState{}
 			}
@@ -1421,6 +1427,12 @@ func (m Model) confirmSelection() (tea.Model, tea.Cmd) {
 		case m.Cursor < agentCount:
 			m.toggleCurrentAgent()
 		case m.Cursor == agentCount && len(m.Selection.Agents) > 0:
+			if isPiOnlyAgents(m.Selection.Agents) {
+				m.Selection.Components = piOnlyComponents()
+				m.buildDependencyPlan()
+				m.setScreen(ScreenDependencyTree)
+				return m, nil
+			}
 			m.setScreen(ScreenPersona)
 		case m.Cursor == agentCount+1:
 			m.setScreen(ScreenDetection)
@@ -1506,7 +1518,7 @@ func (m Model) confirmSelection() (tea.Model, tea.Cmd) {
 				if _, err := osStatModelCache(cachePath); err == nil {
 					// Cache exists — OpenCode has been run at least once.
 					// Show the model picker so the user can assign models.
-					m.ModelPicker = screens.NewModelPickerState(cachePath)
+					m.ModelPicker = screens.NewModelPickerState(cachePath, opencode.DefaultSettingsPath())
 					m.Selection.ModelAssignments = nil
 					m.setScreen(ScreenModelPicker)
 					return m, nil
@@ -3041,6 +3053,8 @@ func preselectedAgents(detection system.DetectionResult) []model.AgentID {
 			selected = append(selected, model.AgentWindsurf)
 		case string(model.AgentQwenCode):
 			selected = append(selected, model.AgentQwenCode)
+		case string(model.AgentPi):
+			selected = append(selected, model.AgentPi)
 		}
 	}
 
@@ -3055,6 +3069,14 @@ func preselectedAgents(detection system.DetectionResult) []model.AgentID {
 	}
 
 	return selected
+}
+
+func isPiOnlyAgents(agents []model.AgentID) bool {
+	return len(agents) == 1 && agents[0] == model.AgentPi
+}
+
+func piOnlyComponents() []model.ComponentID {
+	return []model.ComponentID{model.ComponentEngram}
 }
 
 func defaultUninstallComponents() []model.ComponentID {
@@ -3265,7 +3287,7 @@ func (m Model) handleProfileNameInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// Initialize model picker for orchestrator step.
 		cachePath := opencode.DefaultCachePath()
 		if _, err := osStatModelCache(cachePath); err == nil {
-			m.ModelPicker = screens.NewModelPickerState(cachePath)
+			m.ModelPicker = screens.NewModelPickerState(cachePath, opencode.DefaultSettingsPath())
 		} else {
 			m.ModelPicker = screens.ModelPickerState{}
 		}
@@ -3322,7 +3344,7 @@ func (m Model) confirmProfileCreate() (tea.Model, tea.Cmd) {
 			m.ProfileCreateStep = 1
 			cachePath := opencode.DefaultCachePath()
 			if _, err := osStatModelCache(cachePath); err == nil {
-				m.ModelPicker = screens.NewModelPickerState(cachePath)
+				m.ModelPicker = screens.NewModelPickerState(cachePath, opencode.DefaultSettingsPath())
 			} else {
 				m.ModelPicker = screens.ModelPickerState{}
 			}
